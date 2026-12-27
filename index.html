@@ -44,6 +44,11 @@ img{display:block;max-width:100%}
 .mast{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.94);backdrop-filter:saturate(1.4) blur(10px);border-bottom:1px solid var(--line)}
 .mast-in{max-width:760px;margin:0 auto;display:flex;align-items:center;gap:12px;padding:10px 18px 0}
 .mast-title{flex:1;min-width:0;font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mast-btn{flex:1;min-width:0;display:flex;align-items:center;gap:4px;min-height:36px;text-align:left}.mast-btn .mast-title{flex:0 1 auto}.mast-btn svg{flex:none;color:var(--cobalt)}
+.trips{display:grid;gap:10px;margin:14px 0 16px}.trips .ticket{width:100%;text-align:left}.trips .ticket .main{padding:14px 16px}.trips .ticket .stub{min-width:92px;padding:12px}
+.trips .ticket .stub::before,.trips .ticket .stub::after{background:#fff}.trips .tk-title{line-height:1.3}.trips .tk-big{font-size:24px;white-space:nowrap}.trips .tk-big.sm{font-size:16px}
+.trips .ticket.now{border-color:var(--cobalt);box-shadow:0 0 0 1.5px var(--cobalt)}.trips .ticket.now .stub::before,.trips .ticket.now .stub::after{border-color:var(--cobalt)}
+.trips .ticket.past .tk-big{color:var(--ink3)}.trips .tf{display:flex;margin:9px 0 0 3px}.trips .tf .face{margin-left:-5px}
 .who{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink2)}
 .mast{transition:transform .22s ease}.mast-in{transition:opacity .18s}
 .mast.slim{transform:translateY(calc(-1 * var(--mh,52px)))}.mast.slim .mast-in{opacity:0}
@@ -420,7 +425,7 @@ pre.code{background:var(--ink);color:#E6EAF5;border-radius:12px;padding:14px;fon
    · 공유 모드: 관리자의 Supabase 무료 프로젝트. 참가자는 초대 링크만 열면 됨(가입 없음)
    ===================================================================== */
 
-const APP_VERSION='11.20-시간칸';
+const APP_VERSION='12.25-여러여행';
 const COLORS=['#2340E0','#D93A3F','#12A17D','#EE8A12','#8A4FD8','#0E9FC2','#D6458E','#6F7D1F'];
 /* 날씨: 선 아이콘(24 격자). 예전 일기의 이모지 값도 읽어 들임 */
 const WX=[
@@ -477,7 +482,9 @@ const roundCur=n=>{const k=Math.pow(10,curDigits());return Math.round((Number(n)
 const curSymbol=()=>{try{return new Intl.NumberFormat('ko-KR',{style:'currency',currency:curCode()}).formatToParts(0).find(x=>x.type==='currency').value}catch(e){return curCode()}};
 const won=n=>{const d=curDigits();try{return new Intl.NumberFormat('ko-KR',{style:'currency',currency:curCode(),minimumFractionDigits:d,maximumFractionDigits:d}).format(roundCur(n))}catch(e){return roundCur(n).toLocaleString('ko-KR')+' '+curCode()}};
 const curSelect=(id)=>`<select class="sel" id="${id}" data-f="trip/meta/currency" data-rerender="1" aria-label="통화">${CURRENCIES.map(([c,n])=>{let sym=c;try{sym=new Intl.NumberFormat('ko-KR',{style:'currency',currency:c}).formatToParts(0).find(x=>x.type==='currency').value}catch(e){}return `<option value="${c}" ${curCode()===c?'selected':''}>${n} (${sym})</option>`}).join('')}</select>`;
-const LS={get(k,d=null){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
+const LS={get(k,d=null){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){const j=JSON.stringify(v);try{localStorage.setItem(k,j)}catch(e){
+  /* 기기 공간이 차면 지금 안 보는 여행의 임시 사본부터 비우고 다시 저장 (원본은 서버에 있음) */
+  try{const keep='tb.cache.'+(typeof cfg!=='undefined'&&cfg?.trip||'');Object.keys(localStorage).filter(x=>x.startsWith('tb.cache.')&&x!==keep&&x!==k).forEach(x=>localStorage.removeItem(x));localStorage.setItem(k,j)}catch(_){console.warn('저장 공간 부족',k)}}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
 function toast(m,ms=2400){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),ms)}
 
 /* ---------------------------------------------------------------
@@ -580,6 +587,9 @@ let view=(location.hash||'').slice(1)||'cover';
 let planDay=null, logDraft={weather:'',files:[]}, renderPending=false;
 let lastServer=0, syncState='off', syncTimer=null;
 const outboxKey=()=>'tb.outbox.'+(cfg?.trip||'local');
+let formMode=false;                 // 여행 만들기·입장 화면을 쓰는 동안 뒤에서 화면을 다시 그리지 않음
+let busy=0;                         // 사진 올리는 중이면 여행을 바꾸지 않음
+const hold=async fn=>{busy++;try{return await fn()}finally{busy--}};
 
 const all=col=>{const o=[];rows.forEach(r=>{if(r.col===col&&!r.del)o.push({id:r.id,...r.data,_t:r.t})});return o};
 const one=(col,id)=>{const r=rows.get(col+':'+id);return r&&!r.del?{id,...r.data}:null};
@@ -629,6 +639,7 @@ async function pull(){
 }
 function setSync(s){syncState=s;const el=$('#syncDot');if(el){el.className='sync '+(s==='ok'?'':s==='err'?'err':'off');el.lastChild.textContent=s==='ok'?' 함께 쓰는 중':s==='err'?' 연결 끊김, 다시 시도 중':' 이 기기에만 저장'}}
 function scheduleRender(){
+  if(formMode)return;
   const a=document.activeElement;
   if(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&$('#view')?.contains(a)){renderPending=true;return}
   if($('#modal').innerHTML){renderPending=true;return}
@@ -649,12 +660,13 @@ function days(){
 function todayIdx(){const t=new Date();t.setHours(0,0,0,0);const i=days().findIndex(d=>d.date.getTime()===t.getTime());return i}
 function dayName(i){const d=days()[i];return d?`${i+1}일째`:`${(i??0)+1}일째`}
 function dayFull(i){const d=days()[i];return d?`${i+1}일째, ${d.md} ${d.wd}요일`:dayName(i)}
-function status(){
-  const ds=days();if(!ds.length)return{big:'날짜 미정',small:'기간을 정해 주세요'};
-  const t=new Date();t.setHours(0,0,0,0);const s=ds[0].date,e=ds[ds.length-1].date;
-  if(t<s){const n=Math.round((s-t)/864e5);return{big:'D-'+n,small:'출발까지'}}
-  if(t>e)return{big:'완료',small:'다녀왔어요'};
-  return{big:(todayIdx()+1)+'일째',small:'여행 중'};
+function status(){return statusOf(meta())}
+function statusOf(m){
+  if(!m.start)return{big:'날짜 미정',small:'기간을 정해 주세요',kind:2,key:0};
+  const t=new Date();t.setHours(0,0,0,0);const s=new Date(m.start+'T00:00:00'),e=new Date((m.end||m.start)+'T00:00:00');
+  if(t<s){const n=Math.round((s-t)/864e5);return{big:'D-'+n,small:'출발까지',kind:1,key:n}}
+  if(t>e)return{big:'완료',small:'다녀왔어요',kind:3,key:-e};
+  return{big:(Math.round((t-s)/864e5)+1)+'일째',small:'여행 중',kind:0,key:0};
 }
 
 /* ---------------------------------------------------------------
@@ -668,14 +680,16 @@ async function shrink(file,max=1600,q=.82){
   c.getContext('2d').drawImage(img,0,0,c.width,c.height);
   return new Promise(res=>c.toBlob(b=>res(b),'image/jpeg',q));
 }
-async function savePhoto(blob){
+async function savePhoto(blob){return hold(()=>savePhoto_(blob))}
+async function savePhoto_(blob){
   const id=uid(12);const path=`${cfg.mode==='remote'?cfg.folder:'local'}/${id}.jpg`;
   await BE.putBlob(path,blob);
   /* 올린 사진 목록: 바꾸거나 다시 자른 사진도 마지막 「온라인 기록 지우기」 때 빠짐없이 지우려고 */
   try{await put('blob',id,{path,size:blob.size||0},{silent:true})}catch(e){console.warn(e)}
   return{id,path};
 }
-async function addPhotos(files,extra){
+async function addPhotos(files,extra){return hold(()=>addPhotos_(files,extra))}
+async function addPhotos_(files,extra){
   const ids=[];let i=0;
   for(const f of files){
     if(!f.type.startsWith('image/')){toast('영상은 다음 단계에서 추가됩니다. 사진만 올렸어요');continue}
@@ -734,9 +748,140 @@ function bindAuto(root){
 }
 
 /* ---------------------------------------------------------------
+   여러 여행
+   기록은 원래 여행마다 따로 잠겨 저장된다(tb.cache/outbox/me.<여행>). 이 기기가 아는 여행 목록만 tb.trips에 더한다.
+   여행을 바꿀 때는 화면을 새로 연다: 앞 여행에서 진행 중이던 일이 다른 여행에 섞여 적히는 일을 원천적으로 막는다.
+   --------------------------------------------------------------- */
+const tid=c=>c?.trip||'local';
+const trips=()=>LS.get('tb.trips',[]);
+function tripsAdd(c){const l=trips(),i=l.findIndex(t=>tid(t)===tid(c));if(i<0)l.push(c);else l[i]=c;LS.set('tb.trips',l);if(c.salt)LS.set('tb.left',LS.get('tb.left',[]).filter(x=>x!==c.salt))}
+function saveCfg(){LS.set('tb.cfg',cfg);tripsAdd(cfg)}
+function forget(salt){if(salt)LS.set('tb.left',[...new Set([...LS.get('tb.left',[]),salt])].slice(-50))}
+function dropTrip(c){LS.set('tb.trips',trips().filter(t=>tid(t)!==tid(c)));LS.del('tb.cache.'+tid(c));LS.del('tb.outbox.'+tid(c));LS.del('tb.me.'+tid(c));forget(c.salt);if(tid(LS.get('tb.cfg'))===tid(c))LS.del('tb.cfg')}
+function nextTrip(){const t=tripsSorted()[0];if(t)return openTrip(t.c);clearJoinFromUrl();location.reload()}
+async function openTrip(c,to='cover'){
+  if(busy){toast('사진을 올리는 중이에요. 다 올라간 뒤에 바꿔 주세요',3500);return}
+  formMode=true;clearInterval(syncTimer);
+  if(cfg?.mode==='remote'&&tid(c)!==tid(cfg)&&trips().some(t=>tid(t)===tid(cfg))){
+    clearTimeout(cacheSave._h);LS.set('tb.cache.'+cfg.trip,{rows:[...rows.values()],last:lastServer});
+    try{await Promise.race([flush(),new Promise(r=>setTimeout(r,2500))])}catch(e){}
+  }
+  LS.set('tb.cfg',c);tripsAdd(c);
+  try{history.replaceState(null,'',location.pathname+(c.mode==='remote'?'?j='+joinParam(c):'')+'#'+to)}catch(e){}
+  location.reload();
+}
+/* 다른 여행에 쓰고 아직 못 올린 글도 뒤에서 마저 보낸다 */
+async function flushOthers(){
+  for(const c of trips()){
+    if(c.mode!=='remote'||tid(c)===tid(cfg))continue;
+    const k='tb.outbox.'+c.trip,list=Object.values(LS.get(k,{}));if(!list.length)continue;
+    try{await RemoteBackend(c).upsert(list);const now=LS.get(k,{});list.forEach(r=>{if(now[r.k]&&now[r.k].t===r.t)delete now[r.k]});LS.set(k,now)}catch(e){console.warn(e)}
+  }
+}
+/* 이 기기에 남아 있는 사본으로 목록을 그린다 */
+let localRows=[];
+function tripRows(c){
+  if(tid(c)===tid(cfg)&&rows.size)return [...rows.values()];
+  if(c.mode==='local')return localRows;
+  const m=new Map();(LS.get('tb.cache.'+c.trip)?.rows||[]).forEach(r=>m.set(r.k,r));Object.values(LS.get('tb.outbox.'+c.trip,{})).forEach(r=>m.set(r.k,r));return [...m.values()];
+}
+function tripInfo(c){
+  const rs=tripRows(c).filter(r=>!r.del);const m=rs.find(r=>r.k==='trip:meta')?.data||{};
+  const ms=rs.filter(r=>r.col==='member').map(r=>({id:r.id,...r.data,_t:r.t})).sort((a,b)=>(a.order||0)-(b.order||0)||a._t-b._t);
+  return{c,meta:m,title:m.title||c.title||(c.mode==='local'?'체험 여행':'우리 여행'),members:ms,st:statusOf(m),unsent:c.mode==='remote'?Object.keys(LS.get('tb.outbox.'+c.trip,{})).length:0};
+}
+const tripsSorted=()=>trips().map(tripInfo).sort((a,b)=>a.st.kind-b.st.kind||a.st.key-b.st.key);
+function tface(m,c,s){const src=m.avatar?(c.mode==='remote'?RemoteBackend(c).url(m.avatar):LocalBackend.url(m.avatar)):'';
+  return `<span class="face" style="--s:${s}px;--c:${mcol(m)}" title="${esc(m.name)}">${src?`<img src="${esc(src)}" alt="" onerror="this.replaceWith('${esc((m.name||'?').slice(0,1).replace(/['\\]/g,''))}')">`:esc((m.name||'?').slice(0,1))}</span>`}
+const mdOf=d=>{const x=new Date(d+'T00:00:00');return `${x.getMonth()+1}.${x.getDate()}`};
+function photoBytes(rs){
+  const live=rs.filter(r=>!r.del),bl=live.filter(r=>r.col==='blob').map(r=>r.data||{}),known=new Set(bl.map(x=>x.path));
+  let sum=bl.reduce((t,x)=>t+(x.size||0),0);const sized=bl.filter(x=>x.size).length,avg=sized?sum/sized:400e3;
+  const used=new Set();live.forEach(r=>{const d=r.data||{};['path','avatar','cover','coverOrig'].forEach(k=>{if(d[k])used.add(d[k])})});
+  let g=bl.length-sized;used.forEach(x=>{if(!known.has(x))g++});return{sum:sum+g*avg,guess:g};
+}
+async function tripSheet(){
+  if(trips().some(t=>t.mode==='local')&&cfg?.mode!=='local'){try{localRows=await idbDo('rows','readonly',st=>reqP(st.getAll()))}catch(e){}}
+  const list=tripsSorted();
+  openSheet(`<h2>내 여행</h2><p class="muted small">보고 싶은 여행을 누르면 바뀌어요.</p>
+    <div class="trips">${list.map(t=>{const now=tid(t.c)===tid(cfg),d=t.meta;return `<button class="ticket${now?' now':''}${t.st.kind===3?' past':''}" data-trip="${tid(t.c)}"${now?' aria-current="true"':''}><div class="main">
+      <div class="tk-type">${now?'지금 보는 여행':t.c.mode==='local'?'체험 (이 기기에만)':t.c.adminKey?'내가 관리자':'참가 중'}</div><div class="tk-title">${esc(t.title)}</div>
+      <div class="tk-meta">${[d.place&&esc(d.place),d.start&&`${mdOf(d.start)}${d.end&&d.end!==d.start?' – '+mdOf(d.end):''}`].filter(Boolean).join('<br>')||'여행지와 날짜 미정'}</div>
+      ${t.members.length?`<div class="tf">${t.members.slice(0,8).map(m=>tface(m,t.c,26)).join('')}</div>`:''}
+      ${t.unsent&&!now?`<div class="tk-sub" style="text-align:left">아직 못 올린 글 ${t.unsent}개, 연결되면 올라가요</div>`:''}</div>
+      <div class="stub"><div><div class="tk-big${t.st.big.length>4?' sm':''}">${esc(t.st.big)}</div>${t.st.kind===2?'':`<div class="tk-k" style="margin-top:5px">${esc(t.st.small)}</div>`}</div></div></button>`}).join('')}</div>
+    <button class="btn block-w" id="tNew">새 여행 준비하기</button>
+    <label class="lab" for="tLink">초대받은 여행 추가하기</label><div class="row" style="flex-wrap:nowrap"><input class="in grow" style="min-width:0" id="tLink" placeholder="초대 링크 붙여넣기" autocomplete="off"><button class="btn line" id="tGo" style="flex:none">추가</button></div>
+    <div class="sp"></div><button class="btn quiet" id="tX">닫기</button>`);
+  $('#tX').onclick=closeSheet;
+  $$('[data-trip]').forEach(b=>b.onclick=()=>{const c=trips().find(t=>tid(t)===b.dataset.trip);if(!c||tid(c)===tid(cfg))return closeSheet();b.querySelector('.tk-type').textContent='여는 중…';openTrip(c)});
+  $('#tNew').onclick=()=>{if(busy){toast('사진을 올리는 중이에요. 다 올라간 뒤에 해 주세요',3500);return}renderPending=false;closeSheet();rNewTrip()};
+  $('#tGo').onclick=()=>{const j=parseJoin($('#tLink').value.trim());if(!j){toast('초대 링크가 맞는지 확인해 주세요');return}
+    const k=trips().find(t=>t.salt===j.salt);if(k)return openTrip(k);
+    if(busy){toast('사진을 올리는 중이에요. 다 올라간 뒤에 해 주세요',3500);return}renderPending=false;closeSheet();rJoin(j)};
+}
+/* 새 여행: 관리자로 쓰던 저장 공간이 있으면 주소·키·SQL 없이 바로 만든다 */
+function rNewTrip(){
+  const own=tripsSorted().filter(t=>t.c.mode==='remote'&&t.c.adminKey);
+  const src=own.find(t=>tid(t.c)===tid(cfg))||own[0];
+  if(!src)return rSetup();
+  formMode=true;clearInterval(syncTimer);
+  const ppl=src.members,mine=LS.get('tb.me.'+src.c.trip);
+  $('#root').innerHTML=`<main class="page" style="max-width:640px">
+    <button class="btn quiet sm" id="nBack">뒤로</button>
+    <header class="chap-head plain" style="margin-top:18px"><h2>새 여행 준비하기</h2><p>「${esc(src.title)}」와 같은 저장 공간을 쓰니 Supabase 설정은 다시 하지 않아도 돼요. 기록은 여행마다 따로 잠기고 서로 섞이지 않아요.</p></header>
+    <div class="block"><h3>어떤 여행인가요</h3>
+      <label class="lab" for="nT" style="margin-top:0">여행 이름</label><input class="in" id="nT" placeholder="예: 봄에 떠나는 Utah" autocomplete="off">
+      <label class="lab" for="nP">여행지</label><input class="in" id="nP" placeholder="예: Zion National Park" autocomplete="off">
+      <div class="row" style="align-items:flex-start"><div class="grow"><label class="lab" for="nA">출발일</label><input class="in" type="date" id="nA"></div><div class="grow"><label class="lab" for="nB">돌아오는 날</label><input class="in" type="date" id="nB"></div></div>
+      <p class="small faint" style="margin-top:6px">여행지와 날짜는 비워 두고 나중에 정해도 돼요.</p></div>
+    ${ppl.length?`<div class="block"><h3>함께 가는 사람</h3><p class="muted small" style="margin:-6px 0 10px">「${esc(src.title)}」에서 데려올 사람을 골라 주세요. 이름과 얼굴 사진만 가져와요.</p>
+      <div class="row">${ppl.map(m=>`<label class="chk"><input type="checkbox" class="nM" value="${m.id}" ${m.id===mine?'checked disabled':'checked'}>${tface(m,src.c,22)}${esc(m.name)}${m.id===mine?' (나)':''}</label>`).join('')}</div></div>`:''}
+    <div class="block"><h3>비밀번호</h3><p class="muted small" style="margin:-6px 0 4px">이 여행에서만 쓰는 비밀번호예요. 나중에 앱에서 다시 볼 수 없으니 꼭 적어 두세요.</p>
+      <label class="lab" for="nPw">입장 비밀번호 (참가자에게 알려 줄 것)</label><input class="in" id="nPw" type="password" autocomplete="new-password">
+      <label class="lab" for="nAp">관리자 비밀번호 (나만 아는 것)</label><input class="in" id="nAp" type="password" autocomplete="new-password">
+      <label class="row small" style="margin-top:10px"><input type="checkbox" id="nShow" style="width:18px;height:18px;accent-color:var(--cobalt)"> 비밀번호 보이기</label></div>
+    <button class="btn block-w" id="nGo">여행 만들기</button><p class="small muted" id="nMsg" role="status" style="margin-top:10px;min-height:1.6em"></p>
+    <button class="link small" id="nOther">다른 Supabase 프로젝트에 만들기</button>
+  </main>`;
+  scrollTo(0,0);
+  $('#nBack').onclick=()=>openTrip(cfg);$('#nOther').onclick=rSetup;
+  $('#nShow').onchange=e=>['#nPw','#nAp'].forEach(q=>$(q).type=e.target.checked?'text':'password');
+  $('#nA').onchange=()=>{$('#nB').min=$('#nA').value;if($('#nB').value&&$('#nB').value<$('#nA').value)$('#nB').value=''};
+  $('#nGo').onclick=async()=>{
+    const msg=$('#nMsg'),bad=(t,q)=>{msg.textContent=t;$(q).focus()};
+    const title=$('#nT').value.trim(),pw=$('#nPw').value.trim(),ap=$('#nAp').value.trim(),a=$('#nA').value,b=$('#nB').value;
+    if(!title)return bad('여행 이름을 적어 주세요.','#nT');
+    if(b&&(!a||b<a))return bad(a?'돌아오는 날이 출발일보다 빨라요.':'출발일도 넣어 주세요.','#nA');
+    if(pw.length<6)return bad('입장 비밀번호는 6자 이상으로 정해 주세요.','#nPw');
+    if(ap.length<6)return bad('관리자 비밀번호도 6자 이상으로 정해 주세요.','#nAp');
+    if(ap===pw)return bad('관리자 비밀번호는 입장 비밀번호와 다르게 정해 주세요.','#nAp');
+    $('#nGo').disabled=true;msg.textContent='여행을 만드는 중…';
+    try{
+      const salt=uid(16),nc={mode:'remote',url:src.c.url,key:src.c.key,salt,title,...(await deriveTrip(pw,salt))},adm=await deriveAdmin(ap,salt);
+      const be=RemoteBackend(nc),row=(col,id,data)=>({k:col+':'+id,col,id,data,t:Date.now(),del:false});
+      await be.upsert([row('trip','meta',{title,place:$('#nP').value.trim(),start:a,end:b||a,currency:src.meta.currency})]);
+      if(!(await be.hasTrip()))throw new Error('저장은 됐는데 다시 읽지 못했어요');
+      await be.setAdmin(adm.adminHash);nc.adminKey=adm.adminKey;
+      const pick=ppl.filter(m=>$$('.nM').some(x=>x.value===m.id&&x.checked)),out=[];let i=0;
+      for(const m of pick){
+        const d={name:m.name,color:m.color,order:i++,by:mine||m.id};
+        if(m.avatar){msg.textContent=`얼굴 사진 가져오는 중 ${i}/${pick.length}`;
+          try{const bl=await RemoteBackend(src.c).getBlob(m.avatar),id=uid(12),path=`${nc.folder}/${id}.jpg`;await be.putBlob(path,bl);d.avatar=path;out.push(row('blob',id,{path,size:bl.size}))}catch(e){console.warn(e)}}
+        out.push(row('member',m.id,d));
+      }
+      await be.upsert(out);
+      if(mine)LS.set('tb.me.'+nc.trip,mine);
+      openTrip(nc,'share');
+    }catch(e){console.warn(e);$('#nGo').disabled=false;msg.textContent='만들지 못했어요. 인터넷 연결과 Supabase가 켜져 있는지 확인해 주세요. ('+e.message+')'}
+  };
+}
+
+/* ---------------------------------------------------------------
    화면: 시작 / 연결 / 나는 누구
    --------------------------------------------------------------- */
 function rWelcome(){
+  formMode=false;
   $('#root').innerHTML=`<main class="welcome">
     <p class="cover-place">여행모아</p>
     <h1>우리 여행을<br>한 권의 책으로</h1>
@@ -749,7 +894,7 @@ function rWelcome(){
     <p class="small faint" style="margin-top:28px;text-align:center">버전 ${APP_VERSION}</p>
   </main>`;
   $('#wGoLink').onclick=()=>{const j=parseJoin($('#wLink').value.trim());if(!j){toast('초대 링크가 맞는지 확인해 주세요');return}LS.set('tb.join',j);boot()};
-  $('#goLocal').onclick=async()=>{cfg={mode:'local'};LS.set('tb.cfg',cfg);await boot()};
+  $('#goLocal').onclick=async()=>{cfg={mode:'local'};saveCfg();await boot()};
   $('#goSetup').onclick=()=>rSetup();
 }
 
@@ -853,6 +998,7 @@ drop policy if exists "tripbook_delete" on storage.objects;
 -- 마지막으로 Storage 메뉴에서 tripbook 보관함을 지워 주세요.`;
 
 function rSetup(){
+  formMode=true;clearInterval(syncTimer);
   const hasLocal=cfg?.mode==='local'&&rows.size>0;
   $('#root').innerHTML=`<main class="page" style="max-width:640px">
     <button class="btn quiet sm" id="back">뒤로</button>
@@ -865,7 +1011,7 @@ function rSetup(){
         <label class="lab" for="sKey">anon 또는 publishable 키</label><input class="in" id="sKey" placeholder="eyJ… 또는 sb_publishable_…" autocomplete="off">
       </li>
       <li><b>여행 이름과 입장 비밀번호 정하기</b><p class="muted">참가자는 초대 링크를 열고 이 비밀번호를 넣어야 들어올 수 있어요. 6자 이상, 남이 짐작하기 어려운 걸로 정해 주세요. 예: 바다냄새2026</p>
-        <label class="lab" for="sTitle">여행 제목</label><input class="in" id="sTitle" placeholder="예: 여섯이서 요세미티" value="${esc(meta().title||'')}">
+        <label class="lab" for="sTitle">여행 제목</label><input class="in" id="sTitle" placeholder="예: 여섯이서 요세미티" value="${esc(hasLocal?meta().title||'':'')}">
         <label class="lab" for="sPw">입장 비밀번호</label><input class="in" id="sPw" type="password" autocomplete="new-password">
         <label class="lab" for="sPw2">입장 비밀번호 한 번 더</label><input class="in" id="sPw2" type="password" autocomplete="new-password">
         <p class="muted" style="margin-top:16px">관리자 비밀번호는 관리자만 압니다. 어느 기기에서든 이걸 넣으면 그 기기가 관리자가 되고, 마지막에 온라인 기록을 지울 수 있어요. 입장 비밀번호와 다르게 정해 주세요.</p>
@@ -912,14 +1058,13 @@ function rSetup(){
       nc.adminKey=adm.adminKey;
     }catch(e){$('#sGo').disabled=false;msg.textContent='저장하지 못했어요: '+e.message;return}
 
-    const me=LS.get('tb.me.local');if(me&&$('#sMove')?.checked)LS.set('tb.me.'+nc.trip,me);
-    cfg=nc;LS.set('tb.cfg',cfg);rows.clear();
-    await boot();view='share';history.replaceState(null,'','#share');keepJoinInUrl();render();
+    const me=LS.get('tb.me.local');if(me&&$('#sMove')?.checked){LS.set('tb.me.'+nc.trip,me);dropTrip({mode:'local'})}
+    openTrip(nc,'share');
   };
 }
 
 /* 초대 링크에는 저장 공간 주소와 공개 키, 여행별 소금(salt)만 들어간다. 비밀번호 없이는 아무것도 열 수 없다 */
-function joinParam(){return btoa(unescape(encodeURIComponent(JSON.stringify({u:cfg.url,k:cfg.key,s:cfg.salt,n:meta().title||cfg.title||''})))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+function joinParam(c=cfg){return btoa(unescape(encodeURIComponent(JSON.stringify({u:c.url,k:c.key,s:c.salt,n:(c===cfg&&meta().title)||c.title||''})))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
 function inviteLink(){return location.origin+location.pathname+'?j='+joinParam()}
 /* 초대 정보를 주소창(?j=)에 남겨 둔다: 아이폰 '홈 화면에 추가'는 저장소가 따로라서, 홈 화면 앱이 이 주소로 열리면 비밀번호만 다시 물어본다 */
 function keepJoinInUrl(){if(cfg?.mode==='remote'){try{history.replaceState(null,'',location.pathname+'?j='+joinParam()+location.hash)}catch(e){}}}
@@ -932,11 +1077,17 @@ function parseJoin(str){
 function readJoin(){
   const j=parseJoin(location.search)||parseJoin(location.hash);if(!j)return false;
   const cur=LS.get('tb.cfg');
-  if(!(cur&&cur.mode==='remote'&&cur.salt===j.salt))LS.set('tb.join',j);
+  if(!(cur&&cur.mode==='remote'&&cur.salt===j.salt)){
+    /* 홈 화면 아이콘은 늘 처음 여행의 주소로 열린다. 그래서 거기서는 마지막에 보던 여행을 그대로 연다 */
+    const known=trips().find(t=>t.salt===j.salt),home=STANDALONE&&!!cur;
+    if(known){if(!home){LS.set('tb.cfg',known);LS.del('tb.join')}}
+    else if(!(home&&LS.get('tb.left',[]).includes(j.salt)))LS.set('tb.join',j);
+  }
   if(location.hash.startsWith('#join=')){try{history.replaceState(null,'',location.pathname+'?'+location.hash.slice(1).replace(/^join=/,'j='))}catch(e){}view='cover'}
   return true;
 }
 function rJoin(j){
+  formMode=true;clearInterval(syncTimer);
   $('#root').innerHTML=`<main class="welcome">
     <p class="cover-place">초대받은 여행</p>
     <h1 style="font-size:clamp(36px,10vw,56px)">${esc(j.title||'우리 여행')}</h1>
@@ -944,10 +1095,10 @@ function rJoin(j){
     <form id="jF"><label class="lab" for="jPw">입장 비밀번호</label><input class="in" id="jPw" type="password" autocomplete="current-password" style="font-size:18px">
     <div class="sp"></div><button class="btn block-w" id="jGo">들어가기</button></form>
     <p class="small muted" id="jMsg" style="margin-top:12px;min-height:1.6em"></p>
-    <button class="link small" id="jOther" style="margin-top:18px">초대 링크 없이 시작하기</button>
+    <button class="link small" id="jOther" style="margin-top:18px">${cfg?'지금 보던 여행으로 돌아가기':'초대 링크 없이 시작하기'}</button>
   </main>`;
   setTimeout(()=>$('#jPw')?.focus(),50);
-  $('#jOther').onclick=()=>{LS.del('tb.join');cfg?boot():rWelcome()};
+  $('#jOther').onclick=()=>{LS.del('tb.join');forget(j.salt);if(cfg)return openTrip(cfg);clearJoinFromUrl();formMode=false;rWelcome()};
   $('#jF').onsubmit=async e=>{
     e.preventDefault();const pw=$('#jPw').value;const msg=$('#jMsg');if(!pw.trim())return;
     $('#jGo').disabled=true;msg.textContent='확인 중…';
@@ -955,7 +1106,7 @@ function rJoin(j){
       const nc={mode:'remote',url:j.url,key:j.key,salt:j.salt,title:j.title,...(await deriveTrip(pw,j.salt))};
       const ok=await RemoteBackend(nc).hasTrip();
       if(!ok){msg.textContent='비밀번호가 맞지 않아요. 관리자에게 다시 확인해 주세요.';$('#jGo').disabled=false;$('#jPw').select();return}
-      cfg=nc;LS.set('tb.cfg',cfg);LS.del('tb.join');await boot();keepJoinInUrl();
+      LS.del('tb.join');openTrip(nc);
     }catch(err){console.warn(err);msg.textContent='연결하지 못했어요. 인터넷 연결을 확인해 주세요.';$('#jGo').disabled=false}
   };
 }
@@ -971,6 +1122,7 @@ function rPickMe(){
     <hr class="rule">`:''}
     <label class="lab" for="pmNew">${ms.length?'목록에 내 이름이 없다면':'내 이름'}</label>
     <div class="row"><input class="in grow" id="pmNew" placeholder="이름 또는 별명" autocomplete="nickname"><button class="btn ${ms.length?'line':''}" id="pmAdd">내 이름 넣기</button></div>
+    ${trips().length>1?'<button class="link small" id="pmTrips" style="margin-top:22px">다른 여행 보기</button>':''}
   </main>`;
   $$('[data-m]').forEach(b=>b.onclick=()=>{pick=b.dataset.m;$$('[data-m]').forEach(x=>x.classList.toggle('on',x===b))});
   const start=id=>{myId=id;LS.set('tb.me.'+(cfg.trip||'local'),id);$('#root').innerHTML='';render()};
@@ -980,6 +1132,7 @@ function rPickMe(){
     const same=ms.find(m=>m.name===n);if(same)return start(same.id);
     const id=uid(8);await put('member',id,{name:n,color:COLORS[ms.length%COLORS.length],order:nextOrder(),by:id},{silent:true});start(id);
   };
+  const pt=$('#pmTrips');if(pt)pt.onclick=tripSheet;
   $('#pmAdd').onclick=add;$('#pmNew').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)add()};
 }
 
@@ -988,15 +1141,17 @@ function rPickMe(){
    --------------------------------------------------------------- */
 function render(){
   if(!cfg)return rWelcome();
+  if(formMode)return;
   const ms=members();
   if(myId&&!member(myId))myId=null;
   const legacyOwner=BE.kind==='remote'&&!isOwner&&!!LS.get('tb.owner.'+cfg.trip);
   if(!myId&&!isOwner&&!legacyOwner&&BE.kind==='remote')return rPickMe();
   if(!$('#view')){
     if(!window.__slim){window.__slim=1;let lastY=0;addEventListener('scroll',()=>{const y=scrollY,m=document.querySelector('.mast');if(!m)return;const mi=m.querySelector('.mast-in');if(mi)m.style.setProperty('--mh',mi.offsetHeight+'px');if(y>80&&y>lastY+6)m.classList.add('slim');else if(y<lastY-6||y<40)m.classList.remove('slim');lastY=y},{passive:true})}
-    $('#root').innerHTML=`<div class="mast"><div class="mast-in"><div class="mast-title"></div><div class="who" id="who"></div></div><div class="stripw" id="stripw"><nav class="strip" id="strip" aria-label="장 목록"></nav></div></div><main class="page" id="view"></main>`;
+    $('#root').innerHTML=`<div class="mast"><div class="mast-in"><button class="mast-btn" id="tripBtn" aria-haspopup="dialog" aria-label="내 여행 목록 열기"><span class="mast-title"></span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button><div class="who" id="who"></div></div><div class="stripw" id="stripw"><nav class="strip" id="strip" aria-label="장 목록"></nav></div></div><main class="page" id="view"></main>`;
   }
   $('.mast-title').textContent=meta().title||'여행모아';
+  $('#tripBtn').onclick=tripSheet;
   const me=member(myId);
   $('#who').innerHTML=`<span class="sync off" id="syncDot"><i></i><span></span></span>${me?`<button class="row" id="meBtn" style="gap:6px">${face(me,30)}<span>${esc(me.name)}</span></button>`:''}`;
   setSync(BE.kind==='local'?'off':syncState==='off'?'ok':syncState);
@@ -1596,7 +1751,7 @@ function rAlbum(v){
   $('#aF').onchange=async e=>{const fs=[...e.target.files];e.target.value='';if(!fs.length)return;const day=Number($('#aD').value)||0;
     const isV=f=>(f.type||'').startsWith('video/')||/\.(mov|mp4|m4v|webm|3gp)$/i.test(f.name||'');const vs=fs.filter(isV),ps=fs.filter(f=>!isV(f));
     if(vs.length&&!myId){toast('영상은 참가자 장에서 나를 등록한 뒤 올릴 수 있어요');return}
-    const n=ps.length?(await addPhotos(ps,{day})).length:0;const m=vs.length?await addVideos(vs,day):0;
+    const n=ps.length?(await addPhotos(ps,{day})).length:0;const m=vs.length?await hold(()=>addVideos(vs,day)):0;
     if(n||m)toast([n&&`사진 ${n}장`,m&&`영상 ${m}개`].filter(Boolean).join(', ')+' 추가했어요'+(m?'. 영상 원본은 내 휴대폰에 그대로 있어요.':''),4000);render()};
   $$('[data-mx]',v).forEach(b=>b.onclick=()=>ask('이 사진을 지울까요?','지우기',async()=>{const p=one('media',b.dataset.mx);await remove('media',b.dataset.mx);if(p?.path)BE.delBlob(p.path)}));
 }
@@ -1731,20 +1886,20 @@ function rMoney(v){
 }
 
 /* ---- 내 이름 메뉴: 이름 바꾸기 / 관리자 되기 / 나가기 ---- */
-function leaveDevice(){clearInterval(syncTimer);if(cfg?.trip)LS.del('tb.cache.'+cfg.trip);LS.del('tb.cfg');cfg=null;rows.clear();isOwner=false;$('#root').innerHTML='';clearJoinFromUrl();render()}
+function leaveDevice(){clearInterval(syncTimer);const c=cfg;dropTrip(c);nextTrip()}
 function meMenu(){
   const remote=BE.kind==='remote';
   openSheet(`<h2>${esc(member(myId)?.name||'이 기기')}</h2><p class="muted small" style="margin-bottom:14px">${remote?(isOwner?'이 기기는 관리자 기기입니다.':'이 기기는 참가자 기기입니다.'):'체험 모드입니다.'}</p>
     <div style="display:grid;gap:8px">
       <button class="btn line" id="mmName">다른 이름으로 바꾸기</button>
       ${remote&&!isOwner?'<button class="btn line" id="mmAdmin">관리자 되기</button>':''}
-      ${remote?'<button class="btn quiet" id="mmLeave">이 기기에서 나가기</button>':''}
+      ${remote?'<button class="btn quiet" id="mmLeave">이 여행에서 나가기</button>':''}
       <button class="btn quiet" id="mmX">닫기</button>
     </div><p class="small faint" style="margin-top:14px;text-align:center">여행모아 버전 ${APP_VERSION}</p>${remote?'<p class="small faint" style="margin-top:10px">나가기는 이 기기에서만 빠지는 것이고, 쓴 글은 그대로 남아요. 다시 들어오려면 초대 링크와 입장 비밀번호가 필요해요.</p>':''}`);
   $('#mmX').onclick=closeSheet;
   $('#mmName').onclick=()=>{closeSheet();myId=null;LS.del('tb.me.'+(cfg.trip||'local'));$('#root').innerHTML='';render()};
   const a=$('#mmAdmin');if(a)a.onclick=becomeAdmin;
-  const l=$('#mmLeave');if(l)l.onclick=()=>{closeSheet();ask('이 기기에서 나갈까요?','나가기',leaveDevice,false)};
+  const l=$('#mmLeave');if(l)l.onclick=()=>{closeSheet();ask(Object.keys(LS.get(outboxKey(),{})).length?'아직 서버에 올리지 못한 글이 있어요. 그래도 이 여행에서 나갈까요?':'이 기기에서 이 여행을 뺄까요? 다른 여행은 그대로 있어요.','나가기',leaveDevice,false)};
 }
 function becomeAdmin(){
   openSheet(`<h2>관리자 되기</h2><p class="muted" style="margin:6px 0 4px">관리자 비밀번호를 넣으면 이 기기가 관리자가 됩니다. 초대 링크를 보고, 마지막에 온라인 기록을 지울 수 있어요.</p>
@@ -1754,7 +1909,7 @@ function becomeAdmin(){
   $('#baF').onsubmit=async e=>{e.preventDefault();const pw=$('#baPw').value;if(!pw.trim())return;const msg=$('#baMsg');$('#baGo').disabled=true;msg.textContent='확인 중…';
     try{const {adminKey}=await deriveAdmin(pw,cfg.salt);
       if(!(await BE.isAdmin(adminKey))){msg.textContent='관리자 비밀번호가 맞지 않아요.';$('#baGo').disabled=false;$('#baPw').select();return}
-      cfg.adminKey=adminKey;LS.set('tb.cfg',cfg);BE=RemoteBackend(cfg);isOwner=true;closeSheet();toast('이 기기가 관리자가 됐어요');render();
+      cfg.adminKey=adminKey;saveCfg();BE=RemoteBackend(cfg);isOwner=true;closeSheet();toast('이 기기가 관리자가 됐어요');render();
     }catch(err){console.warn(err);msg.textContent=/tripbook_is_admin|404|PGRST/.test(err.message)?'관리자 기능이 아직 설정되지 않았어요. 관리자에게 Supabase 설정 코드를 다시 실행해 달라고 해 주세요.':'연결하지 못했어요. 인터넷 연결을 확인해 주세요.';$('#baGo').disabled=false}};
 }
 function adminPwForm(title,desc,okLabel,onDone){
@@ -1766,7 +1921,7 @@ function adminPwForm(title,desc,okLabel,onDone){
   $('#apF').onsubmit=async e=>{e.preventDefault();const a=$('#apA').value,b=$('#apB').value,msg=$('#apMsg');
     if(a.trim().length<6){msg.textContent='6자 이상으로 정해 주세요.';return}if(a!==b){msg.textContent='두 비밀번호가 서로 달라요.';return}
     $('#apGo').disabled=true;msg.textContent='저장 중…';
-    try{const {adminKey,adminHash}=await deriveAdmin(a,cfg.salt);await BE.setAdmin(adminHash);cfg.adminKey=adminKey;LS.set('tb.cfg',cfg);BE=RemoteBackend(cfg);isOwner=true;LS.del('tb.owner.'+cfg.trip);closeSheet();toast(onDone);render()}
+    try{const {adminKey,adminHash}=await deriveAdmin(a,cfg.salt);await BE.setAdmin(adminHash);cfg.adminKey=adminKey;saveCfg();BE=RemoteBackend(cfg);isOwner=true;LS.del('tb.owner.'+cfg.trip);closeSheet();toast(onDone);render()}
     catch(err){console.warn(err);$('#apGo').disabled=false;msg.textContent=/not admin/.test(err.message)?'이미 관리자 비밀번호가 정해져 있어요. 내 이름 메뉴의 「관리자 되기」로 들어와 주세요.':/tripbook_set_admin|404|PGRST/.test(err.message)?'Supabase 설정 코드를 최신 것으로 다시 실행해 주세요.':'저장하지 못했어요: '+err.message}};
 }
 
@@ -1781,21 +1936,18 @@ function rShare(v){
   v.innerHTML=`<header class="chap-head plain"><h2>함께 쓰기</h2><p>초대 링크와 입장 비밀번호를 참가자에게 알려 주세요. 링크를 연 다음 비밀번호를 넣고, 자기 이름을 고르면 됩니다. 가입은 필요 없어요.</p></header>
     <div class="block"><h3>초대 링크</h3><p class="small" style="word-break:break-all;color:var(--ink2);background:var(--bg);padding:12px;border-radius:10px">${esc(link)}</p><div class="sp"></div><button class="btn" id="cpL">링크 복사</button></div>
     <div class="block"><h3>입장 비밀번호</h3><p class="muted">링크만으로는 들어올 수 없어요. 비밀번호가 맞아야 서버가 글과 사진을 열어 줍니다. 비밀번호는 관리자가 정한 그대로이고, 이 앱 어디에도 다시 보여 주지 않아요.</p></div>
-    ${(()=>{/* 사진 공간: 올릴 때 적어 둔 크기의 합. 예전 사진은 크기를 몰라서 평균으로 어림 */
-      const bl=all('blob'),known=new Set(bl.map(x=>x.path));let sum=bl.reduce((t,x)=>t+(x.size||0),0);const sized=bl.filter(x=>x.size).length;const avg=sized?sum/sized:400e3;
-      const used=new Set();rows.forEach(r=>{if(r.del)return;const d=r.data||{};['path','avatar','cover','coverOrig'].forEach(k=>{if(d[k])used.add(d[k])})});
-      let guess=0;used.forEach(x=>{if(!known.has(x))guess++});sum+=guess*avg;bl.forEach(x=>{if(!x.size)sum+=avg});
-      const mb=sum/1048576,pct=Math.min(100,mb/1024*100);
-      return `<div class="block"><h3>사진 저장 공간</h3><p class="muted">이 여행의 사진이 쓰는 공간이에요. Supabase 무료 프로젝트는 사진을 모두 합쳐 1GB까지 둘 수 있어요.</p>
+    ${(()=>{const mine=photoBytes([...rows.values()]);const oth=trips().filter(t=>t.mode==='remote'&&t.trip!==cfg.trip&&t.url===cfg.url).map(t=>photoBytes(tripRows(t)));
+      const sum=mine.sum+oth.reduce((a,x)=>a+x.sum,0),mb=sum/1048576,pct=Math.min(100,mb/1024*100);const f=b=>{const m=b/1048576;return m<10?m.toFixed(1):Math.round(m)};
+      return `<div class="block"><h3>사진 저장 공간</h3><p class="muted">Supabase 무료 프로젝트는 사진을 모두 합쳐 1GB까지 둘 수 있어요.${oth.length?' 같은 저장 공간을 쓰는 내 여행들을 합친 값이에요.':''}</p>
         <div class="bar" style="margin-top:10px"><i style="width:${pct.toFixed(1)}%;${pct>80?'background:var(--red)':''}"></i></div>
-        <p class="small" style="margin-top:6px"><b>약 ${mb<10?mb.toFixed(1):Math.round(mb)}MB</b> / 1,024MB (${pct<1?'1% 미만':Math.round(pct)+'%'})${guess||bl.some(x=>!x.size)?' · 예전 사진은 어림값이에요':''}</p></div>`})()}
+        <p class="small" style="margin-top:6px"><b>약 ${f(sum)}MB</b> / 1,024MB (${pct<1?'1% 미만':Math.round(pct)+'%'})${oth.length?` · 이 여행 ${f(mine.sum)}MB`:''}${mine.guess||oth.some(x=>x.guess)?' · 예전 사진은 어림값이에요':''}</p></div>`})()}
     <div class="note">링크와 비밀번호를 둘 다 아는 사람만 들어올 수 있어요. 단톡방에 함께 올려도 되지만, 그 단톡방 밖으로는 나가지 않게 해 주세요.</div>
     <div class="note">Supabase 무료 프로젝트는 7일 동안 아무도 쓰지 않으면 잠시 멈춥니다. 그럴 땐 관리자가 Supabase 화면에서 Restore를 한 번 누르면 다시 열려요.</div>
     <div class="block"><h3>관리자</h3><p class="muted">이 기기는 관리자 기기입니다. 다른 기기에서도 내 이름 메뉴의 「관리자 되기」에 관리자 비밀번호를 넣으면 관리자가 돼요. 참가자에게는 이 「함께 쓰기」 메뉴가 보이지 않습니다.</p>
       <div class="sp"></div><div class="row"><button class="btn line sm" id="apChange">관리자 비밀번호 바꾸기</button><button class="btn quiet sm" id="apDrop">이 기기 관리자 그만하기</button></div></div>`;
   $('#cpL').onclick=()=>copyText(link);
   $('#apChange').onclick=()=>adminPwForm('관리자 비밀번호 바꾸기','새 관리자 비밀번호를 정해 주세요. 다른 기기의 관리자는 새 비밀번호로 다시 「관리자 되기」를 해야 해요.','바꾸기','관리자 비밀번호를 바꿨어요');
-  $('#apDrop').onclick=()=>ask('이 기기의 관리자 자격을 내려놓을까요? 관리자 비밀번호로 언제든 다시 될 수 있어요.','그만하기',()=>{delete cfg.adminKey;LS.set('tb.cfg',cfg);BE=RemoteBackend(cfg);isOwner=false;view='cover';history.replaceState(null,'','#cover');render()},false);
+  $('#apDrop').onclick=()=>ask('이 기기의 관리자 자격을 내려놓을까요? 관리자 비밀번호로 언제든 다시 될 수 있어요.','그만하기',()=>{delete cfg.adminKey;saveCfg();BE=RemoteBackend(cfg);isOwner=false;view='cover';history.replaceState(null,'','#cover');render()},false);
 }
 
 /* ---- 책 만들기 ---- */
@@ -1818,7 +1970,7 @@ function rBook(v){
   $('#bDl').onclick=async()=>{$('#bDl').disabled=true;try{const html=await buildBook({embed:true,onp:prog});download(new Blob([html],{type:'text/html'}),(coverMeta().title||'여행모아').replace(/[\\/:*?"<>|]/g,'_')+'.html');prog(1,'받았어요. 다운로드 폴더를 확인해 주세요.');
     if(myId)put('got',myId,{at:Date.now()},{silent:true})}catch(e){console.error(e);prog(0,'만들지 못했어요: '+e.message)}finally{$('#bDl').disabled=false}};
   const w=$('#bWipe');if(w)w.onclick=wipeRemote;
-  const wl=$('#bWipeL');if(wl)wl.onclick=()=>ask('이 기기에 저장된 체험 기록을 모두 지울까요?','모두 지우기',async()=>{await LocalBackend.wipe();rows.clear();LS.del('tb.cfg');LS.del('tb.me.local');cfg=null;location.hash='';$('#root').innerHTML='';render()});
+  const wl=$('#bWipeL');if(wl)wl.onclick=()=>ask('이 기기에 저장된 체험 기록을 모두 지울까요?','모두 지우기',async()=>{await LocalBackend.wipe();rows.clear();dropTrip({mode:'local'});nextTrip()});
 }
 function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}
 function wipeRemote(){
@@ -1829,15 +1981,15 @@ function wipeRemote(){
     if($('#wIn').value.trim()!=='지우기'){toast('"지우기"라고 적어 주세요');return}
     $('#wGo').disabled=true;const bar=$('#wBar');bar.style.display='';
     const on=(p,m)=>{bar.firstChild.style.width=p*100+'%';$('#wMsg').textContent=m};
-    try{clearInterval(syncTimer);on(.05,'사진 목록 확인 중');
+    try{clearInterval(syncTimer);formMode=true;on(.05,'사진 목록 확인 중');
       try{applyRemote(await BE.load())}catch(e){console.warn(e)}
       const paths=new Set();rows.forEach(r=>{const d=r.data||{};['path','avatar','cover','coverOrig'].forEach(k=>{if(d[k]&&String(d[k]).startsWith(cfg.folder+'/'))paths.add(d[k])})});
       const res=await BE.wipe([...paths],on);
       LS.del(outboxKey());LS.del('tb.cache.'+cfg.trip);
-      $('#modal .sheet').innerHTML=`<h2>모두 지웠어요</h2><p class="muted" style="margin:10px 0 16px">이 여행의 글${res.removed>=res.photos?'과 사진':''}이 Supabase에서 지워졌습니다.${res.removed<res.photos?` 사진 ${res.photos-res.removed}장은 지우지 못했어요. 아래처럼 프로젝트를 지우면 함께 사라집니다.`:''} 남은 흔적까지 정리하려면 Supabase의 SQL Editor에서 아래 코드를 실행하고, Storage 메뉴에서 tripbook 보관함을 지워 주세요. 이 여행에만 쓴 프로젝트라면 Project Settings › General 맨 아래 Delete project로 프로젝트를 통째로 지워도 됩니다.</p><pre class="code">${esc(CLEAN_SQL)}</pre><div class="sp"></div><div class="row"><button class="btn line" id="wCp">코드 복사</button><button class="btn grow" id="wDone">처음 화면으로</button></div>`;
-      $('#wCp').onclick=()=>copyText(CLEAN_SQL);
-      $('#wDone').onclick=()=>{LS.del('tb.cfg');cfg=null;rows.clear();closeSheet();$('#root').innerHTML='';clearJoinFromUrl();render()};
-    }catch(e){$('#wGo').disabled=false;on(0,'일부를 지우지 못했어요: '+e.message+' 다시 눌러 주세요.')}
+      $('#modal .sheet').innerHTML=`<h2>모두 지웠어요</h2><p class="muted" style="margin:10px 0 16px">이 여행의 글${res.removed>=res.photos?'과 사진':''}이 Supabase에서 지워졌습니다.${res.removed<res.photos?` 사진 ${res.photos-res.removed}장은 지우지 못했어요. Supabase의 Storage 메뉴에서 직접 지울 수 있어요.`:''}</p>${trips().some(t=>t.mode==='remote'&&t.trip!==cfg.trip&&t.url===cfg.url)?`<div class="note">같은 저장 공간에 다른 여행이 있어요. 그 여행은 그대로 안전합니다. <b>Supabase에서 표나 프로젝트를 지우지 마세요.</b> 다른 여행까지 사라져요.</div><div class="sp"></div><button class="btn block-w" id="wDone">다른 여행 보기</button>`:`<p class="muted" style="margin:0 0 16px"><b>다음 여행도 여행모아로 할 거라면 여기서 끝내세요.</b> 앱을 아예 그만 쓸 때만, 남은 흔적까지 정리하려면 Supabase의 SQL Editor에서 아래 코드를 실행하고, Storage 메뉴에서 tripbook 보관함을 지워 주세요. 이 여행에만 쓴 프로젝트라면 Project Settings › General 맨 아래 Delete project로 프로젝트를 통째로 지워도 됩니다.</p><pre class="code">${esc(CLEAN_SQL)}</pre><div class="sp"></div><div class="row"><button class="btn line" id="wCp">코드 복사</button><button class="btn grow" id="wDone">처음 화면으로</button></div>`}`;
+      const wc=$('#wCp');if(wc)wc.onclick=()=>copyText(CLEAN_SQL);
+      const done=cfg;$('#wDone').onclick=nextTrip;dropTrip(done);$('#modal .modal').addEventListener('click',e=>{if(e.target===e.currentTarget)nextTrip()},true);
+    }catch(e){formMode=false;$('#wGo').disabled=false;on(0,'일부를 지우지 못했어요: '+e.message+' 다시 눌러 주세요.')}
   };
 }
 
@@ -1975,6 +2127,7 @@ function bindA2hs(){
 }
 
 async function boot(){
+  formMode=false;
   if(INAPP&&!SS.get('tb.stayInApp')){
     if(INAPP==='kakao'&&!SS.get('tb.extTried')){
       SS.set('tb.extTried','1');
@@ -1983,9 +2136,11 @@ async function boot(){
     }
     return rInApp();
   }
+  {const c=LS.get('tb.cfg');if(c&&(c.mode==='local'||c.tripKey))tripsAdd(c)}   // 예전 버전에서 쓰던 여행을 목록에 넣기
   readJoin();
   cfg=LS.get('tb.cfg');
   if(cfg&&cfg.mode==='remote'&&!cfg.tripKey){LS.del('tb.cfg');cfg=null}
+  if(!cfg){const t=tripsSorted()[0];if(t){cfg=t.c;LS.set('tb.cfg',cfg)}}
   const join=LS.get('tb.join');
   if(join&&!(cfg&&cfg.mode==='remote'&&cfg.salt===join.salt))return rJoin(join);
   if(join)LS.del('tb.join');
@@ -2004,12 +2159,13 @@ async function boot(){
     try{(await BE.load()).forEach(r=>rows.set(r.k,r))}catch(e){toast('이 브라우저는 기기 저장을 지원하지 않아요')}
   }
   myId=LS.get('tb.me.'+(cfg.trip||'local'));
-  if(cfg.mode==='remote'&&!location.search.includes('j='))keepJoinInUrl();
+  if(cfg.mode==='remote')keepJoinInUrl();
   try{navigator.storage?.persist?.()}catch(e){}
-  $('#root').innerHTML='';render();
+  $('#root').innerHTML='';render();flushOthers();
 }
+try{history.scrollRestoration='manual'}catch(e){}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pull()});
-window.addEventListener('online',()=>flush());
+window.addEventListener('online',()=>{flush();flushOthers()});
 window.addEventListener('hashchange',()=>{if(location.hash.startsWith('#join=')){boot();return}const h=location.hash.slice(1);if(h&&h!==view&&(CHAPS.some(c=>c.k===h)||h==='share')){view=h;render()}});
 boot();
 </script>
