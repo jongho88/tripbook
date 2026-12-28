@@ -290,6 +290,7 @@ input.in::-webkit-date-and-time-value{text-align:left;min-height:24px;line-heigh
 .locrow .tm{font-weight:800;font-variant-numeric:tabular-nums;font-size:15px}
 .locrow .nm{font-weight:700}
 .locrow .meta{font-size:12px;color:var(--ink3)}
+.ck-ed{flex:1;min-width:0;display:flex;align-items:center;gap:10px;min-height:40px;text-align:left}.ck-ed .grow{min-width:0}.ck-ed i{font-style:normal;font-size:24px;line-height:1;color:var(--ink3)}
 .dchips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:12px 0}
 .dchips::-webkit-scrollbar{display:none}
 .dchips button{flex:none;padding:6px 12px;border-radius:999px;border:1.5px solid var(--line);background:#fff;font-size:13px}
@@ -426,7 +427,7 @@ pre.code{background:var(--ink);color:#E6EAF5;border-radius:12px;padding:14px;fon
    · 공유 모드: 관리자의 Supabase 무료 프로젝트. 참가자는 초대 링크만 열면 됨(가입 없음)
    ===================================================================== */
 
-const APP_VERSION='12.28-날짜줄';
+const APP_VERSION='12.28-챙길것';
 const COLORS=['#2340E0','#D93A3F','#12A17D','#EE8A12','#8A4FD8','#0E9FC2','#D6458E','#6F7D1F'];
 /* 날씨: 선 아이콘(24 격자). 예전 일기의 이모지 값도 읽어 들임 */
 const WX=[
@@ -1159,7 +1160,7 @@ function render(){
   setSync(BE.kind==='local'?'off':syncState==='off'?'ok':syncState);
   const mb=$('#meBtn');if(mb)mb.onclick=meMenu;
   if(legacyOwner&&!$('#legacyAdm')){setTimeout(()=>{if($('#modal').innerHTML)return;adminPwForm('관리자 비밀번호 정하기','관리자 기능이 새로 생겼어요. 이 기기에서 여행을 만드셨으니, 관리자 비밀번호를 정하면 이 기기가 관리자가 됩니다. (먼저 Supabase 설정 코드를 최신 것으로 다시 실행해 주세요)','정하기','관리자 비밀번호를 정했어요');const n=document.createElement('i');n.id='legacyAdm';document.body.appendChild(n)},400)}
-  $('#strip').innerHTML=CHAPS.map(c=>`<button data-v="${c.k}" class="${c.k===view?'on':''}">${c.n?`<span class="n">${c.n}</span>`:''}${c.ic?NAVIC[c.ic]:''}${c.t}</button>`).join('')+(isOwner?`<button data-v="share" class="${view==='share'?'on':''}">${NAVIC.share}함께 쓰기</button>`:'');
+  $('#strip').innerHTML=CHAPS.map(c=>`<button data-v="${c.k}" class="${c.k===view?'on':''}">${c.n?`<span class="n">${c.n}</span>`:''}${c.ic?NAVIC[c.ic]:''}${c.t}</button>`).join('')+(isOwner?`<button data-v="share" class="${view==='share'?'on':''}">${NAVIC.share}초대하기</button>`:'');
   if(view==='share'&&!isOwner)view='cover';
   $$('#strip button').forEach(b=>b.onclick=()=>go(b.dataset.v));
   /* 지금 장을 메뉴 가운데로, 양 끝 흐림은 더 있을 때만 */
@@ -1394,14 +1395,25 @@ function rPrep(v){
         return `<div>${st}<div class="tk-sub">${sub}</div></div>`})()}</div></button>`).join('')}</div>
     ${items.length?`<p style="margin-top:14px;text-align:right">예약 합계 <b class="hl">${won(sum)}</b></p>`:'<div class="empty"><b>예약 카드가 없어요</b>위의 버튼으로 첫 예약을 남겨 주세요.</div>'}
     <div class="block" style="margin-top:26px"><h3>챙길 것</h3>
-      <ul class="checks">${checks.map(c=>`<li><input type="checkbox" aria-label="${esc(c.text)}" data-ck="${c.id}" ${c.done?'checked':''}><span class="grow ${c.done?'done':''}">${esc(c.text)}</span>${c.who?face(member(c.who),24):''}${canDel(c.by)?`<button class="btn quiet sm" data-cx="${c.id}" style="white-space:nowrap">지우기</button>`:''}</li>`).join('')}</ul>
+      <ul class="checks">${checks.map(c=>`<li><input type="checkbox" aria-label="${esc(c.text)}" data-ck="${c.id}" ${c.done?'checked':''}>${canDel(c.by)?`<button type="button" class="ck-ed" data-ce="${c.id}" aria-label="${esc(c.text)} 고치기"><span class="grow ${c.done?'done':''}">${esc(c.text)}</span>${c.who?face(member(c.who),24):''}<i aria-hidden="true">›</i></button>`:`<span class="grow ${c.done?'done':''}">${esc(c.text)}</span>${c.who?face(member(c.who),24):''}`}</li>`).join('')}</ul>
       <div class="row" style="margin-top:12px"><input class="in grow" id="cT" placeholder="예: 국립공원 패스, 보조배터리" aria-label="챙길 것"><select class="sel" id="cW" style="width:auto" aria-label="담당"><option value="">모두</option>${members().map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select><button class="btn" id="cAdd">추가</button></div></div>`;
   $$('[data-add]',v).forEach(b=>b.onclick=()=>editPrep(null,b.dataset.add));
   $$('[data-ed]',v).forEach(b=>b.onclick=()=>editPrep(b.dataset.ed));
   $$('[data-ck]',v).forEach(c=>c.onchange=()=>patch('check',c.dataset.ck,{done:c.checked}));
-  $$('[data-cx]',v).forEach(b=>b.onclick=()=>remove('check',b.dataset.cx));
+  $$('[data-ce]',v).forEach(b=>b.onclick=()=>editCheck(b.dataset.ce));
   const add=()=>{const t=$('#cT').value.trim();if(!t)return;put('check',uid(8),{text:t,who:$('#cW').value||null,done:false,created:Date.now(),by:myId||null})};
   $('#cAdd').onclick=add;$('#cT').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)add()};
+}
+function editCheck(id){
+  const c=one('check',id);if(!c)return;if(!canDel(c.by)){toast('적은 사람과 관리자만 고칠 수 있어요');return}
+  openSheet(`<h2>챙길 것 고치기</h2>
+    <label class="lab" for="ceT">챙길 것</label><input class="in" id="ceT" value="${esc(c.text||'')}">
+    <label class="lab" for="ceW">담당</label><select class="sel" id="ceW"><option value="">모두</option>${members().map(m=>`<option value="${m.id}" ${m.id===c.who?'selected':''}>${esc(m.name)}</option>`).join('')}</select>
+    <div class="sp"></div><div class="row"><button class="btn grow" id="ceS">저장</button><button class="btn quiet" id="ceN">취소</button></div>
+    <div class="row" style="margin-top:14px;border-top:1px solid var(--line);padding-top:14px"><button class="btn quiet sm" id="ceX" style="color:var(--red)">지우기</button></div>`);
+  const save=()=>{const d={text:$('#ceT').value.trim(),who:$('#ceW').value||null};if(!d.text){toast('챙길 것을 적어 주세요');return}closeSheet();patch('check',id,d);toast('고쳤어요')};
+  $('#ceS').onclick=save;$('#ceT').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)save()};$('#ceN').onclick=closeSheet;
+  $('#ceX').onclick=()=>{closeSheet();ask(`「${c.text}」을(를) 지울까요?`,'지우기',()=>remove('check',id))};
 }
 function editPrep(id,type){
   const p=id?one('prep',id):{type,status:'none',expense:true,share:'all'};const nid=id||uid(8);
@@ -1444,7 +1456,9 @@ function editPrep(id,type){
 
 /* ---- 3 계획 ---- */
 const voteOf=x=>typeof x.v==='number'?x.v:(x.on?1:0);
-function votesFor(id){const vs=all('vote').filter(x=>x.item===id);return{up:vs.filter(x=>voteOf(x)===1).map(x=>x.member),down:vs.filter(x=>voteOf(x)===-1).map(x=>x.member)}}
+/* 계획의 좋아요·아쉬워요. 잠시 가려 둠: true로 바꾸면 전에 누른 것까지 그대로 다시 보인다 */
+const SHOW_VOTES=false;
+function votesFor(id){if(!SHOW_VOTES)return{up:[],down:[]};const vs=all('vote').filter(x=>x.item===id);return{up:vs.filter(x=>voteOf(x)===1).map(x=>x.member),down:vs.filter(x=>voteOf(x)===-1).map(x=>x.member)}}
 function rPlan(v){
   const ds=days();
   if(!ds.length){v.innerHTML=chapHead('plan')+`<div class="empty"><b>먼저 여행 날짜를 정해 주세요</b>표지의 여행 정보에서 출발일과 돌아오는 날을 넣으면 날짜별 칸이 생깁니다.</div><button class="btn line" onclick="go('cover')">날짜 정하러 가기</button>`;return}
@@ -1452,17 +1466,17 @@ function rPlan(v){
   const items=all('plan').filter(p=>p.day===planDay).sort((a,b)=>(a.time||'99').localeCompare(b.time||'99'));
   const theme=one('theme','d'+planDay)?.text||'';
   const anyOk=items.some(i=>i.confirmed);
-  v.innerHTML=chapHead('plan','날짜를 골라 일정을 채워 주세요. 후보마다 좋아요, 아쉬워요를 눌러 의견을 모으고,<br>관리자가 확정하면 그 일정이 책에 들어갑니다.')+`
+  v.innerHTML=chapHead('plan','날짜를 골라 일정을 채워 주세요.'+(SHOW_VOTES?' 후보마다 좋아요, 아쉬워요를 눌러 의견을 모으고,':'')+'<br>관리자가 확정하면 그 일정이 책에 들어갑니다.')+`
     <div class="dates" role="tablist">${ds.map(d=>`<button role="tab" data-d="${d.i}" class="${d.i===planDay?'on':''}" aria-selected="${d.i===planDay}"><span>${d.wd}</span><b>${d.date.getDate()}</b><span>${d.i+1}일째</span></button>`).join('')}</div>
     <input class="under" style="font-size:20px;font-weight:800;margin:10px 0 18px" id="thm" value="${esc(theme)}" placeholder="${dayName(planDay)}의 테마 (예: Highway 1 해안 드라이브)" aria-label="이날의 테마">
     <ol class="tl">${items.map(it=>{const {up,down}=votesFor(it.id);const mv=up.includes(myId)?1:down.includes(myId)?-1:0;const canDel=isOwner||(it.author&&it.author===myId);
       return `<li class="${anyOk&&!it.confirmed?'cand':''}${canDel?' ed':''}"><div class="tm">${esc(it.time||'')}</div><div><div class="dot ${it.confirmed?'ok':''}"></div></div><div>
       <div class="row" style="gap:8px;align-items:center"><div class="pl">${esc(it.place)}</div>${it.confirmed?'<span class="okb">확정</span>':''}</div>${it.note?`<div class="nt">${esc(it.note)}</div>`:''}
       ${it.author?`<div class="small faint">${esc(nameOf(it.author))} 님이 올림</div>`:''}
-      <div class="vote">
+      ${SHOW_VOTES?`<div class="vote">
         <button class="like ${mv===1?'on':''}" data-up="${it.id}" aria-pressed="${mv===1}">좋아요 ${up.length||''}</button>
         <button class="like no ${mv===-1?'on':''}" data-down="${it.id}" aria-pressed="${mv===-1}">아쉬워요 ${down.length||''}</button>
-      </div>
+      </div>`:''}
       ${up.length||down.length?`<div class="vwho">${up.length?`<span class="faces">${up.map(id=>face(member(id),22)).join('')}</span>`:''}${down.length?`<span class="faint small">아쉬워요:</span><span class="faces">${down.map(id=>face(member(id),22)).join('')}</span>`:''}</div>`:''}
       </div>${canDel?`<button type="button" class="pl-open" data-pe="${it.id}" aria-label="${esc(it.place)} 고치기"><span aria-hidden="true">›</span></button>`:''}</li>`}).join('')}</ol>
     ${items.length?(anyOk?'<p class="small faint" style="margin:-6px 0 6px">흐리게 보이는 일정은 확정되지 않은 후보예요. 책에는 확정된 일정만 들어갑니다.</p>':''):'<div class="empty"><b>이날은 아직 비어 있어요</b>아래에서 시간과 장소를 넣어 주세요. 같은 시간에 후보를 여러 개 올려도 됩니다.</div>'}
@@ -1493,7 +1507,7 @@ function editPlan(id){
     <label class="lab" for="ePt">시간</label><label class="tbox"><input class="in" type="time" id="ePt" value="${esc(it.time||'')}"><span class="tph">시간</span></label>
     <label class="lab" for="ePl">장소나 할 일</label><input class="in" id="ePl" value="${esc(it.place||'')}">
     <label class="lab" for="ePn">메모</label><input class="in" id="ePn" value="${esc(it.note||'')}" placeholder="선택">
-    ${(it.confirmed||all('vote').some(x=>x.item===id&&voteOf(x)))?'<p class="small faint" style="margin-top:10px">고쳐도 좋아요/아쉬워요와 확정은 그대로 남아요.</p>':''}
+    ${SHOW_VOTES&&(it.confirmed||all('vote').some(x=>x.item===id&&voteOf(x)))?'<p class="small faint" style="margin-top:10px">고쳐도 좋아요/아쉬워요와 확정은 그대로 남아요.</p>':''}
     <div class="sp"></div><div class="row"><button class="btn grow" id="ePs">저장</button><button class="btn quiet" id="ePc">취소</button></div>
     <div class="row" style="margin-top:14px;gap:8px;border-top:1px solid var(--line);padding-top:14px">${isOwner?`<button class="btn line sm grow" id="ePok">${it.confirmed?'확정 취소':'확정하기'}</button>`:''}<button class="btn quiet sm" id="ePx" style="color:var(--red)">이 일정 지우기</button></div>`);
   const ok=$('#ePok');if(ok)ok.onclick=()=>{closeSheet();patch('plan',id,{confirmed:!it.confirmed});toast(it.confirmed?'확정을 취소했어요':`${it.place} 확정!`)};
@@ -1936,15 +1950,15 @@ function adminPwForm(title,desc,okLabel,onDone){
     catch(err){console.warn(err);$('#apGo').disabled=false;msg.textContent=/not admin/.test(err.message)?'이미 관리자 비밀번호가 정해져 있어요. 내 이름 메뉴의 「관리자 되기」로 들어와 주세요.':/tripbook_set_admin|404|PGRST/.test(err.message)?'Supabase 설정 코드를 최신 것으로 다시 실행해 주세요.':'저장하지 못했어요: '+err.message}};
 }
 
-/* ---- 함께 쓰기 (초대) ---- */
+/* ---- 초대하기 (초대) ---- */
 function rShare(v){
   if(BE.kind==='local'){
-    v.innerHTML=`<header class="chap-head plain"><h2>함께 쓰기</h2><p>지금은 체험 모드라서 이 기기에만 저장됩니다. 함께 쓰려면 관리자가 공유 저장 공간을 한 번 연결해 주세요. 지금까지 쓴 내용도 그대로 옮길 수 있어요.</p></header>
+    v.innerHTML=`<header class="chap-head plain"><h2>초대하기</h2><p>지금은 체험 모드라서 이 기기에만 저장됩니다. 함께 쓰려면 관리자가 공유 저장 공간을 한 번 연결해 주세요. 지금까지 쓴 내용도 그대로 옮길 수 있어요.</p></header>
       <button class="btn" id="toSetup">함께 쓸 여행 만들기</button>`;
     $('#toSetup').onclick=()=>{$('#root').innerHTML='';rSetup()};return;
   }
   const link=inviteLink();
-  v.innerHTML=`<header class="chap-head plain"><h2>함께 쓰기</h2><p>초대 링크와 입장 비밀번호를 참가자에게 알려 주세요. 링크를 연 다음 비밀번호를 넣고, 자기 이름을 고르면 됩니다. 가입은 필요 없어요.</p></header>
+  v.innerHTML=`<header class="chap-head plain"><h2>초대하기</h2><p>초대 링크와 입장 비밀번호를 참가자에게 알려 주세요. 링크를 연 다음 비밀번호를 넣고, 자기 이름을 고르면 됩니다. 가입은 필요 없어요.</p></header>
     <div class="block"><h3>초대 링크</h3><p class="small" style="word-break:break-all;color:var(--ink2);background:var(--bg);padding:12px;border-radius:10px">${esc(link)}</p><div class="sp"></div><button class="btn" id="cpL">링크 복사</button></div>
     <div class="block"><h3>입장 비밀번호</h3><p class="muted">링크만으로는 들어올 수 없어요. 비밀번호가 맞아야 서버가 글과 사진을 열어 줍니다. 비밀번호는 관리자가 정한 그대로이고, 이 앱 어디에도 다시 보여 주지 않아요.</p></div>
     ${(()=>{const mine=photoBytes([...rows.values()]);const oth=trips().filter(t=>t.mode==='remote'&&t.trip!==cfg.trip&&t.url===cfg.url).map(t=>photoBytes(tripRows(t)));
@@ -1954,7 +1968,7 @@ function rShare(v){
         <p class="small" style="margin-top:6px"><b>약 ${f(sum)}MB</b> / 1,024MB (${pct<1?'1% 미만':Math.round(pct)+'%'})${oth.length?` · 이 여행 ${f(mine.sum)}MB`:''}${mine.guess||oth.some(x=>x.guess)?' · 예전 사진은 어림값이에요':''}</p></div>`})()}
     <div class="note">링크와 비밀번호를 둘 다 아는 사람만 들어올 수 있어요. 단톡방에 함께 올려도 되지만, 그 단톡방 밖으로는 나가지 않게 해 주세요.</div>
     <div class="note">Supabase 무료 프로젝트는 7일 동안 아무도 쓰지 않으면 잠시 멈춥니다. 그럴 땐 관리자가 Supabase 화면에서 Restore를 한 번 누르면 다시 열려요.</div>
-    <div class="block"><h3>관리자</h3><p class="muted">이 기기는 관리자 기기입니다. 다른 기기에서도 내 이름 메뉴의 「관리자 되기」에 관리자 비밀번호를 넣으면 관리자가 돼요. 참가자에게는 이 「함께 쓰기」 메뉴가 보이지 않습니다.</p>
+    <div class="block"><h3>관리자</h3><p class="muted">이 기기는 관리자 기기입니다. 다른 기기에서도 내 이름 메뉴의 「관리자 되기」에 관리자 비밀번호를 넣으면 관리자가 돼요. 참가자에게는 이 「초대하기」 메뉴가 보이지 않습니다.</p>
       <div class="sp"></div><div class="row"><button class="btn line sm" id="apChange">관리자 비밀번호 바꾸기</button><button class="btn quiet sm" id="apDrop">이 기기 관리자 그만하기</button></div></div>`;
   $('#cpL').onclick=()=>copyText(link);
   $('#apChange').onclick=()=>adminPwForm('관리자 비밀번호 바꾸기','새 관리자 비밀번호를 정해 주세요. 다른 기기의 관리자는 새 비밀번호로 다시 「관리자 되기」를 해야 해요.','바꾸기','관리자 비밀번호를 바꿨어요');
