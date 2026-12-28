@@ -426,7 +426,7 @@ pre.code{background:var(--ink);color:#E6EAF5;border-radius:12px;padding:14px;fon
    · 공유 모드: 관리자의 Supabase 무료 프로젝트. 참가자는 초대 링크만 열면 됨(가입 없음)
    ===================================================================== */
 
-const APP_VERSION='12.28-멤버고르기';
+const APP_VERSION='12.28-날짜줄';
 const COLORS=['#2340E0','#D93A3F','#12A17D','#EE8A12','#8A4FD8','#0E9FC2','#D6458E','#6F7D1F'];
 /* 날씨: 선 아이콘(24 격자). 예전 일기의 이모지 값도 읽어 들임 */
 const WX=[
@@ -585,6 +585,7 @@ let BE=null;                        // backend
 const rows=new Map();               // k -> row
 let myId=null, isOwner=false;
 let view=(location.hash||'').slice(1)||'cover';
+let planScroll=null, planSeen=null;   // 계획: 날짜 줄의 스크롤 위치
 let planDay=null, logDraft={weather:'',files:[]}, renderPending=false;
 let lastServer=0, syncState='off', syncTimer=null;
 const outboxKey=()=>'tb.outbox.'+(cfg?.trip||'local');
@@ -1466,7 +1467,14 @@ function rPlan(v){
       </div>${canDel?`<button type="button" class="pl-open" data-pe="${it.id}" aria-label="${esc(it.place)} 고치기"><span aria-hidden="true">›</span></button>`:''}</li>`}).join('')}</ol>
     ${items.length?(anyOk?'<p class="small faint" style="margin:-6px 0 6px">흐리게 보이는 일정은 확정되지 않은 후보예요. 책에는 확정된 일정만 들어갑니다.</p>':''):'<div class="empty"><b>이날은 아직 비어 있어요</b>아래에서 시간과 장소를 넣어 주세요. 같은 시간에 후보를 여러 개 올려도 됩니다.</div>'}
     <div class="block"><h3>일정 추가</h3><div class="row"><label class="tbox"><input class="in" type="time" id="nTm" aria-label="시간"><span class="tph">시간</span></label><input class="in grow" id="nPl" placeholder="장소나 할 일 (예: Muir Woods)" aria-label="장소"></div><input class="in" id="nNt" placeholder="메모 (선택)" style="margin-top:8px" aria-label="메모"><div class="sp"></div><button class="btn" id="nAdd">일정 추가</button></div>`;
-  $$('[data-d]',v).forEach(b=>b.onclick=()=>{planDay=Number(b.dataset.d);render()});
+  /* 화면을 다시 그려도 날짜 줄은 보던 자리에 그대로. 날짜가 바뀌었는데 화면 끝에 걸려 있을 때만 살짝 당김 */
+  const dt=$('.dates',v),don=$('.dates .on',v);
+  if(dt){const left=don?don.offsetLeft-dt.offsetLeft:0;
+    if(planScroll==null)dt.scrollLeft=left-(dt.clientWidth-62)/2;
+    else{dt.scrollLeft=planScroll;
+      if(don&&planSeen!==planDay){const pad=36;if(left-pad<dt.scrollLeft)dt.scrollLeft=left-pad;else if(left+62+pad>dt.scrollLeft+dt.clientWidth)dt.scrollLeft=left+62+pad-dt.clientWidth}}
+    planScroll=dt.scrollLeft;planSeen=planDay;dt.addEventListener('scroll',()=>{if(dt.isConnected)planScroll=dt.scrollLeft},{passive:true})}
+  $$('[data-d]',v).forEach(b=>b.onclick=()=>{if(dt)planScroll=dt.scrollLeft;planDay=Number(b.dataset.d);render()});
   {const t=$('#nTm');const f=()=>t.classList.toggle('has',!!t.value);['input','change','blur'].forEach(e=>t.addEventListener(e,f));f()}
   $('#thm').onblur=e=>{if(e.target.value!==theme)put('theme','d'+planDay,{text:e.target.value},{silent:true})};
   $('#nAdd').onclick=()=>{const pl=$('#nPl').value.trim();if(!pl){toast('장소나 할 일을 적어 주세요');return}put('plan',uid(8),{day:planDay,time:$('#nTm').value,place:pl,note:$('#nNt').value.trim(),author:myId||null})};
@@ -1605,7 +1613,7 @@ function mountMap(el,pts){
   draw();
   return{redraw:draw};
 }
-let mapDay='all';
+let mapDay='all';let mapScroll=0,mapSeen='all';
 function rMap(v){
   const ds=days(),L=locs();
   if(mapDay!=='all'&&mapDay!=='x'&&!ds[mapDay])mapDay='all';
@@ -1620,6 +1628,8 @@ function rMap(v){
     <div style="margin-top:14px">${shown.length?groupLocs(shown).map(([k,arr])=>`<div class="day-h"><b>${k==='x'?'여행 날짜 밖':(Number(k)+1)+'일째'}</b><span>${k!=='x'&&ds[k]?`${ds[k].md} ${ds[k].wd}요일, `:''}${arr.length}곳</span></div>
       ${arr.map(l=>`<div class="locrow">${face(member(l.author),34)}<div><div><span class="tm">${hhmm(l.at)}</span> <span class="nm">${esc(l.name||'이름 없는 곳')}</span></div><div class="meta">${esc(nameOf(l.author))}${l.acc?`, 오차 약 ${l.acc<1000?Math.round(l.acc)+'m':(l.acc/1000).toFixed(1)+'km'}`:''}</div></div>${canDel(l.author)?`<button class="btn quiet sm" data-lx="${l.id}">지우기</button>`:''}</div>`).join('')}`).join(''):'<div class="empty"><b>아직 기록한 곳이 없어요</b>여행지에 도착하면 위의 버튼을 눌러 주세요.</div>'}</div>`;
   mountMap($('#mapBox'),shown);
+  const mc=$('.dchips',v);if(mc){mc.scrollLeft=mapScroll;const mo=$('.on',mc);if(mo){const l=mo.offsetLeft-mc.offsetLeft;if(mapSeen!==mapDay){if(l<mc.scrollLeft)mc.scrollLeft=l-24;else if(l+mo.offsetWidth>mc.scrollLeft+mc.clientWidth)mc.scrollLeft=l+mo.offsetWidth+24-mc.clientWidth}}
+    mapScroll=mc.scrollLeft;mapSeen=mapDay;mc.addEventListener('scroll',()=>{if(mc.isConnected)mapScroll=mc.scrollLeft},{passive:true})}
   $$('[data-md]',v).forEach(b=>b.onclick=()=>{mapDay=b.dataset.md==='all'||b.dataset.md==='x'?b.dataset.md:Number(b.dataset.md);render()});
   $$('[data-lx]',v).forEach(b=>b.onclick=()=>ask('이 위치기록을 지울까요?','지우기',()=>remove('loc',b.dataset.lx)));
   $('#recBtn').onclick=recordHere;
